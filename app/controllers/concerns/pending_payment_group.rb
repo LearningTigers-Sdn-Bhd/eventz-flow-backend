@@ -9,7 +9,9 @@ module PendingPaymentGroup
   def tickets_to_pay(ticket:, event:)
     return [ticket] unless group_payment?(ticket, ticket.registered_by_email)
 
+    # Someone still waiting for a place owes nothing yet.
     pending_payment_batch_tickets(ticket: ticket, event: event, registered_by_email: ticket.registered_by_email)
+      .reject(&:waiting_list) | [ticket]
   end
 
   # A group whose leader gave no email is tied together by its batch id only.

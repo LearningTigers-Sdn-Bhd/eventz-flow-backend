@@ -57,6 +57,15 @@ RSpec.describe 'V1::Public payment options', type: :request do
     expect(response.body).not_to include(member.public_id)
   end
 
+  it 'leaves out group members still waiting for a place' do
+    leader, member = group_of_two
+    member.update!(waiting_list: true)
+
+    get "#{base}/tickets/#{leader.public_id}"
+
+    expect(data['payment_due']).to include('people' => 1)
+  end
+
   it 'owes nothing on paid and waiting-list tickets' do
     paid = create(:ticket, event: event, ticket_type: ticket_type, status: :purchased, payment_status: :paid)
 
@@ -124,12 +133,13 @@ RSpec.describe 'V1::Public payment options', type: :request do
       end
     end
 
-    it 'ask for the whole group total, also when members have their own email' do
-      batch = { registration_batch_id: SecureRandom.uuid, registered_by_email: 'jane@example.com' }
-      member = pending_ticket('Member', attendee_email: 'member@example.com', **batch)
-      pending_ticket('Jane', attendee_email: 'jane@example.com', **batch)
+    it 'send groups to the payment page for their total' do
+      member = pending_ticket('Member', attendee_email: 'member@example.com',
+                                        registration_batch_id: SecureRandom.uuid, registered_by_email: 'jane@example.com')
 
-      expect(TicketMailer.payment_pending_email(member).text_part.decoded).to include('RM 240.00')
+      text = TicketMailer.payment_pending_email(member).text_part.decoded
+      expect(text).to include('Group total is on the payment page')
+      expect(text).not_to include('RM 120.00')
     end
 
     it 'stay as they were for forms that only take payment during registration' do
