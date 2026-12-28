@@ -6,6 +6,8 @@ module V1
       skip_before_action :authenticate_user!
       skip_before_action :require_verified_email!
 
+      class OrderMismatch < StandardError; end
+
       def create_order
         event = Event.friendly.find(params[:event_slug])
         ticket = event.tickets.find_by!(public_id: params[:ticket_public_id])
@@ -31,7 +33,7 @@ module V1
         end
 
         # For group registrations, batch only tickets from the same registration form.
-        group_tickets = if ticket.registered_by_email.present?
+        group_tickets = if group_payment?(ticket, ticket.registered_by_email)
                           pending_payment_batch_tickets(
                             ticket: ticket,
                             event: event,
@@ -43,6 +45,12 @@ module V1
 
         payment = ticket.ticket_payment || TicketPayment.find_or_initialize_by(ticket: ticket, gateway: 'razorpay')
         reusable_order = reusable_gateway_order(payment)
+        if reusable_order
+          reusable_order_id = reusable_order['id'].presence || reusable_order['order_id']
+          reusable_ticket_ids = order_ticket_ids_for(ticket:, event:, order_id: reusable_order_id)
+          # The group changed since, so that order no longer charges for all of it.
+          reusable_order = nil if reusable_ticket_ids.to_a.sort != group_tickets.map(&:id).sort
+        end
 
         gateway = Payments::RazorpayGateway.for_event(event)
 
@@ -78,12 +86,14 @@ module V1
                     notes: notes
                   )
 
-                  payment.assign_attributes(
-                    amount: total_amount,
-                    status: 'pending',
-                    gateway_response: created_order
-                  )
-                  payment.save!
+                  ticket.with_lock do
+                    payment = ticket.ticket_payment || payment
+                    ticket_ids = payment.order_ticket_ids.merge(created_order['id'] => group_tickets.map(&:id))
+                    ticket_ids[reusable_order_id] ||= reusable_ticket_ids if reusable_order_id
+                    payment.assign_attributes(amount: total_amount, status: 'pending')
+                    payment.replace_gateway_response(created_order, ticket_ids)
+                    payment.save!
+                  end
                   created_order
                 end
 
@@ -347,6 +357,9 @@ module V1
         end
 
         render json: { success: true }, status: :ok
+      rescue OrderMismatch
+        # Already logged. Sending it again would not change the answer.
+        render json: { success: true }, status: :ok
       rescue KeyError => e
         render json: { success: false, message: "Payment config missing: #{e.message}" }, status: :unprocessable_content
       rescue JSON::ParserError
@@ -382,7 +395,9 @@ module V1
       def mark_tickets_paid!(ticket:, event:, payment_id:, order_id:, signature:, registered_by_email: nil, payment_entity: nil)
         # Collect all tickets to mark paid: the representative ticket plus any group siblings
         email = registered_by_email || ticket.registered_by_email
-        tickets_to_mark = if email.present?
+        tickets_to_mark = if !borneo_conference_upgrade_payment?(event:, ticket:, payment_entity:)
+                            tickets_charged_by!(ticket:, event:, order_id:, payment_id:)
+                          elsif group_payment?(ticket, email)
                             pending_payment_batch_tickets(
                               ticket: ticket,
                               event: event,
@@ -513,9 +528,9 @@ module V1
           status: 'paid',
           paid_at: Time.current,
           gateway_payment_id: payment_id,
-          payment_method: gateway_response['method'].to_s.presence,
-          gateway_response: gateway_response
+          payment_method: gateway_response['method'].to_s.presence
         )
+        payment_record.replace_gateway_response(gateway_response)
         payment_record.save!
 
         ticket.update!(payment_status: :paid, status: :purchased)
@@ -526,6 +541,11 @@ module V1
         return amount_subunits.to_f / 100 if amount_subunits.present?
 
         ticket.ticket_type.current_price.to_f
+      end
+
+      # A group whose leader gave no email is tied together by its batch id only.
+      def group_payment?(ticket, registered_by_email)
+        registered_by_email.present? || (ticket.attendee_email.blank? && ticket.registration_batch_id.present?)
       end
 
       def pending_payment_batch_tickets(ticket:, event:, registered_by_email:, payment_entity: nil)
@@ -598,16 +618,23 @@ module V1
 
           return if ticket.paid? && ticket.purchased?
 
+          # The notes naming this ticket can be set by the payer, so check the order.
+          ticket_ids = order_ticket_ids_for(ticket:, event: ticket.event, order_id:)
+          if ticket_ids.nil?
+            Rails.logger.warn("[Payments] failed #{payment_id} on #{order_id} was not made for ticket #{ticket.public_id}")
+            return
+          end
+
           payment = ticket.ticket_payment || TicketPayment.find_or_initialize_by(ticket: ticket, gateway: 'razorpay')
           payment.assign_attributes(
             amount: ticket.ticket_type.current_price.to_f,
             status: 'failed',
             gateway_payment_id: payment_id,
-            payment_method: gateway_response&.dig('method').to_s.presence,
-            gateway_response: gateway_response.presence || {
-              order_id: order_id,
-              payment_id: payment_id
-            }
+            payment_method: gateway_response&.dig('method').to_s.presence
+          )
+          payment.replace_gateway_response(
+            gateway_response.presence || { order_id: order_id, payment_id: payment_id },
+            payment.order_ticket_ids.merge(order_id => ticket_ids)
           )
           payment.save!
 
@@ -661,6 +688,34 @@ module V1
         request_base = "#{request.protocol}#{request.host}"
         request_base = "#{request_base}:#{request.optional_port}" if request.optional_port.present?
         "#{request_base}/events/#{event.slug}"
+      end
+
+      def tickets_charged_by!(ticket:, event:, order_id:, payment_id:)
+        ticket_ids = order_ticket_ids_for(ticket:, event:, order_id:)
+        if ticket_ids.nil?
+          Rails.logger.error("[Payments] #{payment_id} on #{order_id} was not made for ticket #{ticket.public_id}")
+          raise OrderMismatch, 'This payment was not made for this ticket. Please contact the event organizer.'
+        end
+
+        event.tickets.where(id: ticket_ids, payment_status: %i[pending failed], status: :pending_payment).to_a
+      end
+
+      # Ids of the tickets an order charged for, or nil if it isn't this ticket's order.
+      def order_ticket_ids_for(ticket:, event:, order_id:)
+        payment = ticket.ticket_payment
+        return if payment.nil? || order_id.blank?
+        return payment.order_ticket_ids[order_id] if payment.order_ticket_ids.key?(order_id)
+
+        # Orders made before ticket ids were recorded: the group as it was then.
+        stored = payment.gateway_response
+        return unless stored.is_a?(Hash) && !stored.key?('order_ticket_ids') && stored['id'] == order_id
+
+        group = if group_payment?(ticket, ticket.registered_by_email)
+                  pending_payment_batch_tickets(ticket:, event:, registered_by_email: ticket.registered_by_email)
+                else
+                  []
+                end
+        (group.select { |t| t.created_at <= payment.updated_at } | [ticket]).map(&:id)
       end
 
       def reusable_gateway_order(payment)

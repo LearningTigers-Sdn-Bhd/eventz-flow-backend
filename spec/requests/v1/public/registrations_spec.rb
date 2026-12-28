@@ -1449,6 +1449,100 @@ RSpec.describe 'V1::Public::Registrations', type: :request do
         json = JSON.parse(response.body)
         expect(json['data']['attendee_name']).to eq('Jane Doe')
       end
+
+      context 'when the form has required fields' do
+        let(:params) do
+          {
+            form_slug: 'visitor',
+            ticket_type_id: visitor_ticket.id,
+            attendee_name: 'Jane Doe',
+            attendee_email: 'jane@example.com'
+          }
+        end
+
+        before do
+          visitor_form.update!(
+            base_fields_data: { 'attendee_phone' => { 'label' => 'WhatsApp number', 'required' => true } },
+            custom_labels_data: [
+              { 'key' => 'company', 'label' => 'Company', 'required' => true },
+              { 'key' => 'diet', 'label' => 'Diet' }
+            ]
+          )
+          visitor_form.registration_form_ticket_types.first.update!(
+            custom_labels_data: [{ 'key' => 'member_id', 'label' => 'Member ID', 'required' => true }]
+          )
+        end
+
+        it 'names every blank required field by its label' do
+          expect do
+            post "/v1/public/events/#{event.slug}/register",
+                 params: params.merge(custom_fields_data: { company: '  ' })
+          end.not_to change(Ticket, :count)
+
+          expect(response).to have_http_status(:unprocessable_content)
+          expect(JSON.parse(response.body)['errors']).to eq(
+            ['WhatsApp number is required', 'Company is required', 'Member ID is required']
+          )
+        end
+
+        it 'accepts a registration that leaves only optional fields blank' do
+          post "/v1/public/events/#{event.slug}/register",
+               params: params.merge(attendee_phone: '0123456789',
+                                    custom_fields_data: { company: 'Acme', member_id: 'M1' })
+
+          expect(response).to have_http_status(:created)
+        end
+      end
+
+      context 'when the form makes name and email optional' do
+        let(:params) { { form_slug: 'visitor', ticket_type_id: visitor_ticket.id } }
+        let(:url) { "/v1/public/events/#{event.slug}/register" }
+
+        before do
+          visitor_form.update!(base_fields_data: { 'attendee_name' => { 'required' => false },
+                                                   'attendee_email' => { 'required' => false } })
+        end
+
+        it 'gives each unnamed person their own guest name' do
+          2.times { post url, params: params }
+
+          expect(response).to have_http_status(:created)
+          names = event.tickets.pluck(:attendee_name)
+          expect(names.uniq.size).to eq(2)
+          expect(names).to all(match(/\AGuest \h{8}\z/))
+        end
+
+        it 'explains a repeated name that has no contact details' do
+          2.times { post url, params: params.merge(attendee_name: 'Jane Doe') }
+
+          expect(response).to have_http_status(:unprocessable_content)
+          expect(JSON.parse(response.body)['errors'].first).to include('This name is already registered')
+        end
+      end
+
+      it 'joins tickets by a random batch id, never by the id of an existing ticket' do
+        existing = create(:ticket, event: event, ticket_type: visitor_ticket)
+        random_id = SecureRandom.uuid
+
+        [random_id, existing.public_id].each_with_index do |batch_id, index|
+          post "/v1/public/events/#{event.slug}/register", params: {
+            form_slug: 'visitor', ticket_type_id: visitor_ticket.id, attendee_name: "Person #{index}",
+            attendee_email: "person#{index}@example.com", registration_batch_id: batch_id
+          }
+          expect(response).to have_http_status(:created)
+        end
+
+        batch_ids = event.tickets.where.not(id: existing.id).order(:id).pluck(:registration_batch_id)
+        expect(batch_ids).to eq([random_id, nil])
+      end
+
+      it 'still rejects a blank name by default' do
+        post "/v1/public/events/#{event.slug}/register", params: {
+          form_slug: 'visitor', ticket_type_id: visitor_ticket.id, attendee_email: 'jane@example.com'
+        }
+
+        expect(response).to have_http_status(:unprocessable_content)
+      end
     end
   end
 end

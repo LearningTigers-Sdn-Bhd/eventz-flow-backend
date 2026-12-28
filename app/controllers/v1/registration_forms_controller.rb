@@ -108,6 +108,12 @@ module V1
         permitted_registration_form_payload[:custom_labels_data],
       )
 
+      if permitted_registration_form_payload.key?(:base_fields_data)
+        attrs[:base_fields_data] = normalize_base_fields_data(
+          permitted_registration_form_payload[:base_fields_data],
+        )
+      end
+
       attrs
     end
 
@@ -118,14 +124,19 @@ module V1
         :description,
         :status,
         :position,
-        custom_labels_data: [:key, :label],
+        base_fields_data: {
+          attendee_name: [:label, :required],
+          attendee_email: [:label, :required],
+          attendee_phone: [:label, :required],
+        },
+        custom_labels_data: [:key, :label, :required],
         ticket_type_ids: [],
         ticket_type_rules: [
           :ticket_type_id,
           :registration_mode,
           :min_attendees,
           :max_attendees,
-          { custom_labels_data: [:key, :label] },
+          { custom_labels_data: [:key, :label, :required] },
         ],
       )
     end
@@ -223,6 +234,7 @@ module V1
         slug: form.slug,
         description: form.description,
         custom_labels_data: form.custom_labels_data || [],
+        base_fields_data: form.base_fields_data,
         status: RegistrationForm.statuses[form.status],
         position: form.position,
         vehicle: VehicleRegistrationRules.supported?(form),
@@ -278,8 +290,20 @@ module V1
 
         next if key.blank? || label.blank?
 
-        { "key" => key.to_s, "label" => label.to_s }
+        field = { "key" => key.to_s, "label" => label.to_s }
+        field["required"] = true if ActiveModel::Type::Boolean.new.cast(item["required"])
+        field
       end
+    end
+
+    # Keeps only what differs from the defaults.
+    def normalize_base_fields_data(value)
+      value.to_h.filter_map do |key, settings|
+        field = { "label" => settings["label"].to_s.strip.presence }.compact
+        required = ActiveModel::Type::Boolean.new.cast(settings["required"])
+        field["required"] = required unless required.nil? || required == RegistrationForm::BASE_FIELDS_REQUIRED[key]
+        [key, field] if field.present?
+      end.to_h
     end
   end
 end

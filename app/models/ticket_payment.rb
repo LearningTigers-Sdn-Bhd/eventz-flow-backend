@@ -11,6 +11,17 @@ class TicketPayment < ApplicationRecord
   scope :paid, -> { where(status: "paid") }
   scope :failed, -> { where(status: "failed") }
 
+  # Ids of the tickets each gateway order charged for, keyed by order id. Kept
+  # for every order, since an older one can still be paid after a newer is made.
+  def order_ticket_ids
+    gateway_response.is_a?(Hash) ? gateway_response.fetch('order_ticket_ids', {}) : {}
+  end
+
+  # Gateway responses replace each other, but the order record must survive.
+  def replace_gateway_response(response, ticket_ids = order_ticket_ids)
+    self.gateway_response = response.to_h.merge('order_ticket_ids' => ticket_ids)
+  end
+
   def mark_as_paid!(payment_method: nil, gateway_response: nil)
     update!(
       status: "paid",

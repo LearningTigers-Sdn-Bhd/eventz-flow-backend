@@ -18,6 +18,7 @@ module V1
           role: ticket.role,
           ticket_type: ticket.ticket_type.name,
           price: ticket.ticket_type.current_price,
+          payment_status: ticket.payment_status,
           event: {
             title: event.title,
             start_date: event.start_date,

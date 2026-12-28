@@ -19,7 +19,8 @@ module V1
               name: f.name,
               description: f.description,
               status: RegistrationForm.statuses[f.status],
-              custom_labels_data: f.custom_labels_data || []
+              custom_labels_data: f.custom_labels_data || [],
+              base_fields_data: f.base_fields_data
             }
           end
         }
@@ -368,6 +369,18 @@ module V1
           }, status: :unprocessable_content
         end
 
+        missing_fields = form&.missing_required_fields(
+          ticket_type: ticket_type,
+          attendee_phone: registration_params[:attendee_phone],
+          custom_fields: registration_params[:custom_fields_data] || {}
+        )
+        if missing_fields.present?
+          return render json: {
+            success: false,
+            errors: missing_fields.map { |label| "#{label} is required" }
+          }, status: :unprocessable_content
+        end
+
         ticket = conference_upgrade_ticket(
           event: event,
           email: registration_params[:attendee_email],
@@ -381,6 +394,15 @@ module V1
           }, status: :created
         else
           ticket = event.tickets.new(registration_params)
+          # Groups made by the server use their first ticket's public_id, which
+          # others can see. Only a random id from the form may join tickets.
+          ticket.registration_batch_id = nil if Ticket.exists?(public_id: ticket.registration_batch_id)
+          # Tickets always carry a name. The suffix tells guests apart, and keeps
+          # those without an email or phone clear of the unique name index.
+          if ticket.attendee_name.blank? && form && !form.base_field_required?('attendee_name')
+            ticket.public_id = SecureRandom.uuid
+            ticket.attendee_name = "Guest #{ticket.public_id.first(8)}"
+          end
           ticket.ticket_type = ticket_type
           ticket.pass_bundle = bundle if bundle.present?
           ticket.waiting_list = form&.waiting_list? || false
@@ -486,12 +508,17 @@ module V1
             code: 'vehicle_registration_conflict',
             message: e.message
           }, status: :unprocessable_content
-        rescue ActiveRecord::RecordNotUnique
+        rescue ActiveRecord::RecordNotUnique => e
           # The model validation races under concurrent submits; the partial
           # unique index does not. Same message either way.
+          message = if e.message.include?('idx_tickets_event_type_name_norm_unique')
+                      'This name is already registered. Add an email or phone number to tell the two people apart'
+                    else
+                      'This membership or IC/passport number is already registered for this event'
+                    end
           return render json: {
             success: false,
-            errors: ['This membership or IC/passport number is already registered for this event']
+            errors: [message]
           }, status: :unprocessable_content
         end
 
@@ -616,6 +643,7 @@ module V1
           :attendee_phone,
           :role,
           :registered_by_email,
+          :registration_batch_id,
           custom_fields_data: {}
         )
 
