@@ -25,6 +25,12 @@ RSpec.describe 'V1::Public::Payments', type: :request do
     allow(Payments::RazorpayGateway).to receive(:default).and_return(gateway_instance)
   end
 
+  def record_order(ticket, order_id, tickets: [ticket])
+    ticket.create_ticket_payment!(gateway: 'razorpay', amount: 0, status: 'pending', gateway_response: {
+      'id' => order_id, 'order_ticket_ids' => { order_id => tickets.map(&:id) }
+    })
+  end
+
   describe 'POST /v1/public/events/:event_slug/payments/create_order' do
     it 'returns payment order payload for pending ticket' do
       allow(gateway_instance).to receive(:create_order).and_return(
@@ -297,6 +303,8 @@ RSpec.describe 'V1::Public::Payments', type: :request do
         { 'id' => 'pay_sandbox_123', 'order_id' => 'order_sandbox_123', 'method' => 'card' }
       )
 
+      record_order(pending_ticket, 'order_sandbox_123')
+
       post "/v1/public/events/#{event.slug}/payments/verify", params: {
         ticket_public_id: pending_ticket.public_id,
         razorpay_order_id: 'order_sandbox_123',
@@ -395,6 +403,8 @@ RSpec.describe 'V1::Public::Payments', type: :request do
       allow(gateway_instance).to receive(:fetch_payment).with('pay_scoped_group_123').and_return(
         { 'id' => 'pay_scoped_group_123', 'order_id' => 'order_scoped_group_123', 'method' => 'card' }
       )
+
+      record_order(golf_leader, 'order_scoped_group_123', tickets: [golf_leader, golf_member])
 
       post "/v1/public/events/#{event.slug}/payments/verify", params: {
         ticket_public_id: golf_leader.public_id,
@@ -716,6 +726,8 @@ RSpec.describe 'V1::Public::Payments', type: :request do
       )
       allow(EmailDelivery::AuditedDelivery).to receive(:deliver_later)
 
+      record_order(pending_ticket, 'order_batch_123', tickets: event.tickets)
+
       post "/v1/public/events/#{event.slug}/payments/callback", params: {
         ticket_public_id: pending_ticket.public_id,
         razorpay_order_id: 'order_batch_123',
@@ -773,6 +785,8 @@ RSpec.describe 'V1::Public::Payments', type: :request do
         { 'id' => 'pay_batch_a_123', 'order_id' => 'order_batch_a_123', 'method' => 'card' }
       )
 
+      record_order(pending_ticket, 'order_batch_a_123', tickets: event.tickets.where(registration_batch_id: batch_a_id))
+
       post "/v1/public/events/#{event.slug}/payments/callback", params: {
         ticket_public_id: pending_ticket.public_id,
         razorpay_order_id: 'order_batch_a_123',
@@ -786,11 +800,36 @@ RSpec.describe 'V1::Public::Payments', type: :request do
       expect(batch_b_ticket.reload.payment_status).to eq('pending')
     end
 
+    it 'pays for the whole batch when the group leader gave no email' do
+      batch_id = SecureRandom.uuid
+      pending_ticket.update!(attendee_email: nil, registered_by_email: nil, registration_batch_id: batch_id)
+      sibling = create(:ticket, event: event, ticket_type: ticket_type, attendee_name: 'Sibling', attendee_email: nil,
+                                registration_batch_id: batch_id, status: :pending_payment, payment_status: :pending)
+      expected_amount = (ticket_type.current_price.to_f * 2 * 100).round
+
+      expect(gateway_instance).to receive(:create_order).with(hash_including(amount_subunits: expected_amount))
+                                                        .and_return('id' => 'order_1', 'amount' => expected_amount)
+      allow(gateway_instance).to receive_messages(
+        key_id: 'key', valid_signature?: true, fetch_payment: { 'id' => 'pay_1', 'order_id' => 'order_1' }
+      )
+
+      post "/v1/public/events/#{event.slug}/payments/create_order", params: { ticket_public_id: pending_ticket.public_id }
+      expect(response).to have_http_status(:ok)
+
+      post "/v1/public/events/#{event.slug}/payments/callback", params: {
+        ticket_public_id: pending_ticket.public_id, razorpay_order_id: 'order_1',
+        razorpay_payment_id: 'pay_1', razorpay_signature: 'valid'
+      }
+      expect([pending_ticket, sibling].map { |t| t.reload.payment_status }).to all(eq('paid'))
+    end
+
     it 'redirects to the event public registration URL on successful callback' do
       allow(gateway_instance).to receive(:valid_signature?).and_return(true)
       allow(gateway_instance).to receive(:fetch_payment).with('pay_sandbox_123').and_return(
         { 'id' => 'pay_sandbox_123', 'order_id' => 'order_sandbox_123', 'method' => 'fpx' }
       )
+
+      record_order(pending_ticket, 'order_sandbox_123')
 
       post "/v1/public/events/#{event.slug}/payments/callback", params: {
         ticket_public_id: pending_ticket.public_id,
@@ -941,6 +980,8 @@ RSpec.describe 'V1::Public::Payments', type: :request do
 
     it 'marks ticket paid when webhook signature is valid' do
       allow(gateway_instance).to receive(:valid_webhook_signature?).and_return(true)
+
+      record_order(pending_ticket, 'order_webhook_123')
 
       post '/v1/public/payments/webhook', params: captured_payload.to_json, headers: {
         'CONTENT_TYPE' => 'application/json',

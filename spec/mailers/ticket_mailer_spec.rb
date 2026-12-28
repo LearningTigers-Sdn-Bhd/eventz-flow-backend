@@ -282,6 +282,18 @@ RSpec.describe TicketMailer, type: :mailer do
       expect(mail.body.encoded).not_to include(batch_b_ticket.attendee_name)
     end
 
+    it 'gives the registrant every QR in the batch, and members with their own address only theirs' do
+      batch_id = SecureRandom.uuid
+      leader, member, no_email = [registered_by_email, 'member@example.com', nil].each_with_index.map do |email, index|
+        create_paid_ticket(name: "Person #{index}", email: email).tap { |t| t.update!(registration_batch_id: batch_id) }
+      end
+
+      expect(qr_attachments(described_class.group_confirmation_email(leader)).size).to eq(3)
+      member_mail = described_class.group_confirmation_email(member)
+      expect(qr_attachments(member_mail).size).to eq(1)
+      expect(member_mail.body.encoded).not_to include(leader.public_id, no_email.public_id)
+    end
+
     it 'points each QR image at its attachment Content-ID so clients can resolve it' do
       batch_id = SecureRandom.uuid
       tickets = 2.times.map do |index|

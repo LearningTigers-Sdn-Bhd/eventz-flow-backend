@@ -53,6 +53,31 @@ module EmailHelper
     format('#%02x%02x%02x', *channels)
   end
 
+  # Link and bank details for finishing a payment, or nil for forms that only
+  # take payment during registration.
+  def email_payment_info(ticket)
+    form = RegistrationForm.for_ticket(ticket) if ticket.payable_by_attendee?
+    settings = form&.payment_settings
+    return unless settings && (settings['manual'] || settings['pay_later'])
+
+    base_url = ENV.fetch('FRONTEND_URL', ENV.fetch('APP_FRONTEND_URL', 'http://localhost:3001')).to_s.chomp('/')
+    bank = if settings['manual']
+             # A group's tickets are saved one by one, so its total isn't known yet
+             # when the first email goes out. The payment page always has it.
+             grouped = ticket.registration_batch_id.present? || ticket.registered_by_email.present?
+             amount = grouped ? 'Group total is on the payment page' : format('RM %.2f', ticket.ticket_type.current_price)
+             [['Amount', amount], ['Bank', settings['bank_name']], ['Account name', settings['account_name']],
+              ['Account number', settings['account_number']]]
+           else
+             []
+           end
+    {
+      bank: bank,
+      action: settings['online'] ? 'Complete payment' : 'Upload your receipt',
+      url: "#{base_url}/events/#{ticket.event.slug}/register/#{form.slug}?step=pay&ticket=#{ticket.public_id}"
+    }
+  end
+
   # Drops blank rows so optional fields (venue, order id…) vanish cleanly.
   def email_rows(rows)
     rows.reject { |_, value| value.blank? }

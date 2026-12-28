@@ -8,6 +8,7 @@
 <%= render 'emails/details', title: 'Registration Details', rows: [
       ['Attendee', @ticket.attendee_email], ['Event', @event.title]
     ] %>
+<%= render 'emails/how_to_pay', ticket: @ticket %>
 <%= render 'emails/callout', text: 'Once your payment is confirmed by our team, your e-ticket and QR code will be sent to this email address automatically.' %>
 
 <p style="margin-top:28px">If you have already paid, please disregard this message. Thank you for your understanding.</p>

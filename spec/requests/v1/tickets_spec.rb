@@ -858,7 +858,7 @@ RSpec.describe 'V1::Tickets', type: :request do
         end
       end
 
-      response '200', 'Approving one ticket in a registration batch auto-approves its siblings and sends one grouped email' do
+      response '200', 'Approving one ticket in a registration batch auto-approves its siblings and emails each address once' do
         let(:Authorization) { "Bearer #{staff_token}" }
         let(:ticket) { { ticket: { payment_status: 'paid' } } }
 
@@ -885,6 +885,11 @@ RSpec.describe 'V1::Tickets', type: :request do
             attendee_email: 'batch-sibling@example.com'
           )
         end
+        let!(:waiting) do
+          create(:ticket, event: organizer_event, ticket_type: general_ticket_type, status: :pending_payment,
+                          payment_status: :pending, waiting_list: true, registration_batch_id: batch_id,
+                          attendee_email: 'batch-waiting@example.com')
+        end
         let(:id) { primary.public_id }
 
         before { allow(EmailDelivery::AuditedDelivery).to receive(:deliver_later) }
@@ -895,9 +900,12 @@ RSpec.describe 'V1::Tickets', type: :request do
           expect(primary.reload.payment_status).to eq('paid')
           expect(sibling.reload.payment_status).to eq('paid')
           expect(sibling.reload.status).to eq('purchased')
-          expect(EmailDelivery::AuditedDelivery).to have_received(:deliver_later).with(
-            hash_including(mailer_action: 'group_confirmation_email')
-          ).once
+          expect(waiting.reload.payment_status).to eq('pending')
+          [primary, sibling].each do |recipient|
+            expect(EmailDelivery::AuditedDelivery).to have_received(:deliver_later).with(
+              hash_including(mailer_action: 'group_confirmation_email', args: [recipient])
+            ).once
+          end
           expect(EmailDelivery::AuditedDelivery).not_to have_received(:deliver_later).with(
             hash_including(mailer_action: 'confirmation_email')
           )

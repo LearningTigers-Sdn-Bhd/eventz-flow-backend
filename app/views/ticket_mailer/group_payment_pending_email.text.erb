@@ -12,6 +12,7 @@ Registration Details
 <% unless @tickets.one? %>- Tickets: <%= @tickets.size %>
 <% end %>
 
+<%= render 'emails/how_to_pay', ticket: @tickets.first %>
 Your registration<%= @tickets.one? ? ' is' : 's are' %> currently pending payment verification. Once your payment is confirmed by our team, your e-ticket<%= @tickets.one? ? '' : 's' %> and QR code<%= @tickets.one? ? '' : 's' %> will be sent to this email address automatically.
 
 <% if @contact_email.present? %>

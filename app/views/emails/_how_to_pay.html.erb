@@ -1,0 +1,5 @@
+<%# locals: ticket. Shown when its form takes bank transfers or lets people pay later. %>
+<% if (payment = email_payment_info(ticket)) %>
+  <%= render 'emails/details', title: 'Pay by bank transfer', rows: payment[:bank] %>
+  <%= render 'emails/buttons', primary: [payment[:action], payment[:url]] %>
+<% end %>

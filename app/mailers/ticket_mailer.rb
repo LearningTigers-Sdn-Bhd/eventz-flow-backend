@@ -153,7 +153,7 @@ class TicketMailer < ApplicationMailer
     # batch id; it risked pulling in an unrelated paid purchase by the same
     # registrant (e.g. a separate table booked another day).
     if ticket.registration_batch_id.present?
-      return Ticket
+      passes = Ticket
         .where(
           event_id: ticket.event_id,
           registration_batch_id: ticket.registration_batch_id,
@@ -162,6 +162,12 @@ class TicketMailer < ApplicationMailer
         .where.not(status: %i[canceled refunded])
         .order(:id)
         .to_a
+      # The person who registered the group gets every QR code. Members with
+      # their own address only get the ones sent to that address.
+      registrant = ticket.registered_by_email
+      return passes if registrant.blank? || registrant.casecmp?(ticket.attendee_email.to_s)
+
+      return passes.select { |pass| ticket.attendee_email.to_s.casecmp?(pass.attendee_email.to_s) }
     end
 
     return [ticket] if ticket.registered_by_email.blank?
