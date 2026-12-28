@@ -846,23 +846,28 @@ module V1
       @event.tickets.where(
         registration_batch_id: ticket.registration_batch_id,
         payment_status: %i[pending failed],
-        status: :pending_payment
+        status: :pending_payment,
+        waiting_list: false
       ).where.not(id: ticket.id)
     end
 
     def mark_batch_siblings_paid!(primary:, siblings:)
-      siblings.find_each do |sibling|
+      approved = [primary, *siblings.to_a]
+      (approved - [primary]).each do |sibling|
         sibling.suppress_confirmation_email = true
         sibling.update!(payment_status: :paid, status: :purchased)
       end
 
-      EmailDelivery::AuditedDelivery.deliver_later(
-        mailer_name: 'TicketMailer',
-        mailer_action: 'group_confirmation_email',
-        args: [primary],
-        related: primary,
-        metadata: { source: 'manual_payment_approval_batch', event_id: @event.id }
-      )
+      # One email per address, each with the QR codes meant for that address.
+      approved.select { |t| t.attendee_email.present? }.uniq { |t| t.attendee_email.downcase }.each do |recipient|
+        EmailDelivery::AuditedDelivery.deliver_later(
+          mailer_name: 'TicketMailer',
+          mailer_action: 'group_confirmation_email',
+          args: [recipient],
+          related: recipient,
+          metadata: { source: 'manual_payment_approval_batch', event_id: @event.id }
+        )
+      end
     end
 
     def set_event

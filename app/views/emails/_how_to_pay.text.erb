@@ -1,0 +1,6 @@
+<% if (payment = email_payment_info(ticket)) %>
+<% if payment[:bank].any? %>Pay by bank transfer
+<% payment[:bank].each do |label, value| %>- <%= label %>: <%= value %>
+<% end %>
+<% end %><%= payment[:action] %>: <%= payment[:url] %>
+<% end %>
