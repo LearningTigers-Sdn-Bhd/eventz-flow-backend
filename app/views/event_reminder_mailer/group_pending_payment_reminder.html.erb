@@ -12,6 +12,7 @@
       ['Ticket Type', (uniform ? @tickets.first.ticket_type.name : nil)],
       ['Tickets Pending', @tickets.size]
     ] %>
+<%= render 'emails/how_to_pay', ticket: @tickets.first %>
 <%= render 'emails/callout', text: 'Once your payment is confirmed by our team, your e-tickets and QR codes will be sent to this email address automatically.' %>
 
 <p style="margin-top:28px">If you have already paid, please disregard this message. Thank you for your understanding.</p>

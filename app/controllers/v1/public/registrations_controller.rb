@@ -20,7 +20,8 @@ module V1
               description: f.description,
               status: RegistrationForm.statuses[f.status],
               custom_labels_data: f.custom_labels_data || [],
-              base_fields_data: f.base_fields_data
+              base_fields_data: f.base_fields_data,
+              payment_options: f.payment_settings
             }
           end
         }

@@ -360,5 +360,24 @@ RSpec.describe 'V1::RegistrationForms', type: :request do
       put url, headers: headers, as: :json, params: { registration_form: { name: 'Renamed' } }
       expect(registration_form_1.reload.base_fields_data).to eq(expected)
     end
+
+    it 'saves how people pay and needs bank details for bank transfer' do
+      bank = { bank_name: ' Maybank ', account_number: '1234', account_name: 'Acme' }
+
+      put url, headers: headers, as: :json, params: { registration_form: { payment_options: { online: false, manual: true } } }
+      expect(response).to have_http_status(:unprocessable_content)
+
+      put url, headers: headers, as: :json, params: { registration_form: { payment_options: { online: false, manual: false } } }
+      expect(response).to have_http_status(:unprocessable_content)
+
+      put url, headers: headers, as: :json, params: {
+        registration_form: { payment_options: { online: false, manual: true, pay_later: true, **bank } }
+      }
+      expect(response).to have_http_status(:ok)
+      expect(JSON.parse(response.body)['payment_options']).to eq(
+        'online' => false, 'manual' => true, 'pay_later' => true,
+        'bank_name' => 'Maybank', 'account_number' => '1234', 'account_name' => 'Acme'
+      )
+    end
   end
 end

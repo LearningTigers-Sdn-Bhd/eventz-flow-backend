@@ -13,6 +13,7 @@
       ['Ticket Type', (uniform ? representative.ticket_type.name : nil)],
       ['Tickets', (many ? @tickets.size : nil)]
     ] %>
+<%= render 'emails/how_to_pay', ticket: @tickets.first %>
 <%= render 'emails/callout', text: "Once your payment is confirmed, your e-ticket#{'s' if many} and QR code#{'s' if many} will be sent to this email address automatically." %>
 
 <p style="margin-top:28px">

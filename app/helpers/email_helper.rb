@@ -2,6 +2,8 @@
 # once at the top to pick its colour, icon and heading; the `email` layout and
 # the `emails/_*` partials read what it stores.
 module EmailHelper
+  include PendingPaymentGroup
+
   # accent = buttons, links, badge circle; dark = badge text and dark-mode fill.
   THEMES = {
     green: { accent: '#15803d', dark: '#14532d' },
@@ -51,6 +53,29 @@ module EmailHelper
   def email_mix(hex, ratio)
     channels = [1, 3, 5].map { |i| ((hex[i, 2].to_i(16) * ratio) + (255 * (1 - ratio))).round }
     format('#%02x%02x%02x', *channels)
+  end
+
+  # Link and bank details for finishing a payment, or nil for forms that only
+  # take payment during registration.
+  def email_payment_info(ticket)
+    form = RegistrationForm.for_ticket(ticket) if ticket.payable_by_attendee?
+    settings = form&.payment_settings
+    return unless settings && (settings['manual'] || settings['pay_later'])
+
+    base_url = ENV.fetch('FRONTEND_URL', ENV.fetch('APP_FRONTEND_URL', 'http://localhost:3001')).to_s.chomp('/')
+    bank = if settings['manual']
+             # Same total as the payment page: one transfer covers the whole group.
+             total = tickets_to_pay(ticket:, event: ticket.event).sum { |t| t.ticket_type.current_price }
+             [['Amount', format('RM %.2f', total)], ['Bank', settings['bank_name']], ['Account name', settings['account_name']],
+              ['Account number', settings['account_number']]]
+           else
+             []
+           end
+    {
+      bank: bank,
+      action: settings['online'] ? 'Complete payment' : 'Upload your receipt',
+      url: "#{base_url}/events/#{ticket.event.slug}/register/#{form.slug}?step=pay&ticket=#{ticket.public_id}"
+    }
   end
 
   # Drops blank rows so optional fields (venue, order id…) vanish cleanly.

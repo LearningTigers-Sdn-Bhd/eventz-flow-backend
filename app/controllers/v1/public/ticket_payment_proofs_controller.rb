@@ -4,6 +4,7 @@ module V1
   module Public
     class TicketPaymentProofsController < ApplicationController
       include PublicFileValidation
+      include PendingPaymentGroup
 
       skip_before_action :authenticate_user!
       skip_before_action :require_verified_email!
@@ -47,6 +48,15 @@ module V1
           next unless sibling_ticket && sibling_ticket.payment_status.in?(%w[pending failed])
 
           attach_proof(ticket: sibling_ticket, blob: blob)
+        end
+
+        # The payment link knows one ticket only, so it asks for the whole group.
+        # Batch id only: anyone can register with someone else's email, so tickets
+        # matched by email must not have their receipt replaced here.
+        if ActiveModel::Type::Boolean.new.cast(params[:whole_group]) && ticket.registration_batch_id.present?
+          (tickets_to_pay(ticket:, event: ticket.event) - [ticket]).each do |group_ticket|
+            attach_proof(ticket: group_ticket, blob: blob)
+          end
         end
 
         render json: {
@@ -115,6 +125,8 @@ module V1
           status: 'pending',
           payment_screenshot_url: url_for(payment.payment_proof)
         )
+        # A new receipt after a failed payment goes back to the organizer to check.
+        ticket.update!(payment_status: :pending) if ticket.failed?
         payment
       end
     end

@@ -6,4 +6,5 @@ We are holding <%= @tickets.size %> pending payment tickets for <%= @tickets.fir
 
 Please complete your payment to confirm these registrations and secure your spot at the event.
 
+<%= render 'emails/how_to_pay', ticket: @tickets.first %>
 This email was sent by EventzFlow.

@@ -114,6 +114,10 @@ module V1
         )
       end
 
+      if permitted_registration_form_payload.key?(:payment_options)
+        attrs[:payment_options] = normalize_payment_options(permitted_registration_form_payload[:payment_options])
+      end
+
       attrs
     end
 
@@ -129,6 +133,7 @@ module V1
           attendee_email: [:label, :required],
           attendee_phone: [:label, :required],
         },
+        payment_options: [:online, :manual, :pay_later, :bank_name, :account_number, :account_name],
         custom_labels_data: [:key, :label, :required],
         ticket_type_ids: [],
         ticket_type_rules: [
@@ -235,6 +240,7 @@ module V1
         description: form.description,
         custom_labels_data: form.custom_labels_data || [],
         base_fields_data: form.base_fields_data,
+        payment_options: form.payment_options,
         status: RegistrationForm.statuses[form.status],
         position: form.position,
         vehicle: VehicleRegistrationRules.supported?(form),
@@ -294,6 +300,14 @@ module V1
         field["required"] = true if ActiveModel::Type::Boolean.new.cast(item["required"])
         field
       end
+    end
+
+    def normalize_payment_options(value)
+      options = value.to_h
+      switches = options.slice(*RegistrationForm::PAYMENT_SWITCHES.keys)
+                        .transform_values { |enabled| ActiveModel::Type::Boolean.new.cast(enabled) || false }
+      bank = options.slice(*RegistrationForm::BANK_FIELDS).transform_values { |text| text.to_s.strip }
+      switches.merge(bank.compact_blank)
     end
 
     # Keeps only what differs from the defaults.

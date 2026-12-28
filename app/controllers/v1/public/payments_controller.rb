@@ -3,6 +3,8 @@
 module V1
   module Public
     class PaymentsController < ApplicationController
+      include PendingPaymentGroup
+
       skip_before_action :authenticate_user!
       skip_before_action :require_verified_email!
 
@@ -32,16 +34,15 @@ module V1
           }, status: :unprocessable_content
         end
 
+        if !conference_upgrade_order && RegistrationForm.for_ticket(ticket)&.payment_settings&.dig('online') == false
+          return render json: {
+            success: false,
+            message: 'Online payment is not available for this registration'
+          }, status: :unprocessable_content
+        end
+
         # For group registrations, batch only tickets from the same registration form.
-        group_tickets = if group_payment?(ticket, ticket.registered_by_email)
-                          pending_payment_batch_tickets(
-                            ticket: ticket,
-                            event: event,
-                            registered_by_email: ticket.registered_by_email
-                          )
-                        else
-                          [ticket]
-                        end
+        group_tickets = tickets_to_pay(ticket:, event:)
 
         payment = ticket.ticket_payment || TicketPayment.find_or_initialize_by(ticket: ticket, gateway: 'razorpay')
         reusable_order = reusable_gateway_order(payment)
@@ -543,52 +544,6 @@ module V1
         ticket.ticket_type.current_price.to_f
       end
 
-      # A group whose leader gave no email is tied together by its batch id only.
-      def group_payment?(ticket, registered_by_email)
-        registered_by_email.present? || (ticket.attendee_email.blank? && ticket.registration_batch_id.present?)
-      end
-
-      def pending_payment_batch_tickets(ticket:, event:, registered_by_email:, payment_entity: nil)
-        # Group submissions are tied by registration_batch_id — scope to
-        # exactly this submission's tickets. Falls back to the old
-        # email+ticket_type match only for tickets predating the batch id
-        # (nil column, single-ticket submissions with no siblings to find).
-        if ticket.registration_batch_id.present?
-          return event.tickets.where(
-            registration_batch_id: ticket.registration_batch_id,
-            payment_status: %i[pending failed],
-            status: :pending_payment
-          ).to_a
-        end
-
-        scope = event.tickets.where(
-          registered_by_email: registered_by_email,
-          payment_status: %i[pending failed],
-          status: :pending_payment
-        )
-
-        ticket_type_ids = payment_scope_ticket_type_ids(ticket:, event:, payment_entity:)
-        scope = scope.where(ticket_type_id: ticket_type_ids) if ticket_type_ids.present?
-
-        scope.to_a
-      end
-
-      def payment_scope_ticket_type_ids(ticket:, event:, payment_entity: nil)
-        form_slug = payment_entity.to_h.dig('notes', 'form_slug').to_s.strip.presence
-        forms = if form_slug.present?
-                  form = event.registration_forms.find_by(slug: form_slug)
-                  form.present? ? [form] : []
-                else
-                  []
-                end
-
-        if forms.empty?
-          forms = ticket.ticket_type.registration_forms.where(event_id: event.id).to_a
-        end
-
-        forms.flat_map(&:ticket_type_ids).uniq.presence || [ticket.ticket_type_id]
-      end
-
       def borneo_combined_ticket_type_for(event)
         event.ticket_types.find { |ticket_type| borneo_combined_ticket_type?(ticket_type) }
       end
@@ -710,11 +665,7 @@ module V1
         stored = payment.gateway_response
         return unless stored.is_a?(Hash) && !stored.key?('order_ticket_ids') && stored['id'] == order_id
 
-        group = if group_payment?(ticket, ticket.registered_by_email)
-                  pending_payment_batch_tickets(ticket:, event:, registered_by_email: ticket.registered_by_email)
-                else
-                  []
-                end
+        group = tickets_to_pay(ticket:, event:)
         (group.select { |t| t.created_at <= payment.updated_at } | [ticket]).map(&:id)
       end
 

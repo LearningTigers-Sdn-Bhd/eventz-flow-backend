@@ -417,4 +417,10 @@ class Ticket < ApplicationRecord
   def payment_record
     ticket_payment || build_ticket_payment(amount: ticket_type&.price || 0)
   end
+
+  # Waiting-list and bundle tickets are settled with the organizer instead.
+  def payable_by_attendee?
+    pending_payment? && (pending? || failed?) && !waiting_list && pass_bundle_id.nil? &&
+      ticket_type.current_price.positive?
+  end
 end

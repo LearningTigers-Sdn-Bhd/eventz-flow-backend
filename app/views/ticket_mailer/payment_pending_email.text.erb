@@ -10,6 +10,7 @@ Event: <%= @event.title %>
 Ticket Type: <%= @ticket_type.name %>
 Ticket ID: <%= @ticket.public_id %>
 
+<%= render 'emails/how_to_pay', ticket: @ticket %>
 Your registration is currently pending payment verification. Once your payment is confirmed by our team, your
 e-ticket and QR code will be sent to this email address automatically.
 
