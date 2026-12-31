@@ -187,7 +187,22 @@ RSpec.describe 'Public RSVP', type: :request do
 
     it 'returns the registration link on accept' do
       reply({ invitation_id: invitation.public_id, answer: 'accept' })
-      expect(json['data']['registration_url']).to include('rsvp=')
+      token = Rack::Utils.parse_query(URI(json['data']['registration_url']).query)['rsvp']
+      expect(token).to eq(invitation.reload.token(via: 'whatsapp'))
+    end
+
+    it 'refuses buttons and links sent to a phone number that was corrected' do
+      button = invitation.public_id
+      link = "/v1/public/rsvp_invitations/#{invitation.token(via: 'whatsapp')}"
+      get link
+      expect(json['data']['registration_url']).to include({ rsvp: invitation.token(via: 'whatsapp') }.to_query)
+      invitation.update!(phone: '+60199999999')
+
+      reply({ invitation_id: button, answer: 'decline' })
+      expect(response).to have_http_status(:not_found)
+      post "#{link}/respond", params: { answer: 'decline' }, as: :json
+      expect(response).to have_http_status(:not_found)
+      expect(invitation.reload).to be_no_reply
     end
 
     it 'rejects wrong, old and missing signatures, and bad bodies' do

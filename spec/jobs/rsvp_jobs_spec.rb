@@ -73,7 +73,16 @@ RSpec.describe 'RSVP sending jobs', type: :job do
       expect(body).to include('event_type' => 'rsvp.invitation', 'webhook_id' => 'hook-1')
       expect(body['data']).to include('invitation_id' => invitation.public_id, 'phone' => '+60123456789')
       expect(body['data']['decline_url']).to include('/rsvp/', 'via=whatsapp', 'answer=decline')
+      link = body['data']['rsvp_url'][%r{/rsvp/([^?]+)}, 1]
+      expect(link).not_to eq(invitation.token)
+      expect(RsvpInvitation.find_by_token(link)).to eq(invitation)
       expect(invitation.reload.whatsapp_status).to eq('sent')
+    end
+
+    it 'ignores the result for a number corrected while sending' do
+      allow(Net::HTTP).to receive(:start) { RsvpInvitation.find(invitation.id).update!(phone: '+60199999999') and response }
+      described_class.perform_now(invitation.id, false, 'hook-1')
+      expect(invitation.reload.whatsapp_status).to be_nil
     end
 
     context 'when the service refuses the request' do

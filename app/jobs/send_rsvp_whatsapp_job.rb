@@ -35,7 +35,8 @@ class SendRsvpWhatsappJob < ApplicationJob
   private
 
   def finish(invitation, status, error = nil)
-    invitation.update_columns(whatsapp_status: status, whatsapp_error: error)
+    # Not if the phone was corrected meanwhile: this result is about the old number.
+    RsvpInvitation.where(id: invitation.id, phone: invitation.phone).update_all(whatsapp_status: status, whatsapp_error: error)
   end
 
   def payload(invitation, reminder, webhook_id)

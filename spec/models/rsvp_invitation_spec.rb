@@ -36,6 +36,25 @@ RSpec.describe RsvpInvitation do
     expect(described_class.find_by_token(invitation.token)).to eq(invitation)
   end
 
+  it 'stops only the WhatsApp link when the phone number is corrected' do
+    invitation.update!(phone: '+60111111111')
+    invitation.update!(whatsapp_sent_at: 1.day.ago, whatsapp_status: 'sent')
+    emailed = invitation.token
+    messaged = invitation.token(via: 'whatsapp')
+    button = invitation.public_id
+    expect(described_class.find_by_token(messaged)).to eq(invitation)
+    invitation.update!(name: 'Aina Rahman', email: 'moved@example.com')
+    expect(described_class.find_by_token(messaged)).to eq(invitation)
+    expect(described_class.find_by_token(emailed)).to be_nil
+
+    emailed = invitation.token
+    invitation.update!(phone: '+60122222222')
+    expect(described_class.find_by_token(messaged)).to be_nil
+    expect(described_class.find_by_token(emailed)).to eq(invitation)
+    expect(invitation.reload).to have_attributes(contacted?: false, whatsapp_sent_at: nil, whatsapp_status: nil)
+    expect(invitation.public_id).not_to eq(button)
+  end
+
   it 'searches text literally' do
     invitation.update!(name: '100% Aina')
     create(:rsvp_invitation, event: event, name: '100 Bakar')

@@ -17,12 +17,16 @@ class RsvpInvitation < ApplicationRecord
   normalizes :email, with: ->(value) { value.to_s.strip.downcase }
   normalizes :name, :phone, with: ->(value) { value.to_s.strip.presence }
 
-  # Tied to the address: correcting it stops the link a stranger may have received. Hashed,
-  # because the link is readable.
+  # One link per channel, tied to the address it goes to: correcting that address stops the link a
+  # stranger may have received, and leaves the other channel's alone. Hashed, because links are readable.
   generates_token_for(:rsvp) { Digest::SHA256.hexdigest(email).first(16) }
+  generates_token_for(:rsvp_whatsapp) { Digest::SHA256.hexdigest(phone.to_s).first(16) }
 
   # Nobody at the new address was written to yet.
   before_update -> { self.email_sent_at = nil }, if: :email_changed?
+  # A new public_id too: buttons in WhatsApp messages answer with it.
+  before_update -> { assign_attributes(public_id: SecureRandom.uuid, whatsapp_sent_at: nil, whatsapp_status: nil, whatsapp_error: nil) },
+                if: :phone_changed?
 
   validates :email, presence: true, format: { with: URI::MailTo::EMAIL_REGEXP }, uniqueness: { scope: :event_id }
   validates :phone, format: { with: /\A[+]?[\d\s\-()]+\z/, message: 'must be a valid phone number' }, allow_nil: true
@@ -48,7 +52,9 @@ class RsvpInvitation < ApplicationRecord
 
   def self.in_group(group) = GROUPS.key?(group) ? GROUPS[group].call(all) : all
 
-  def self.find_by_token(token) = find_by_token_for(:rsvp, token.to_s)
+  def self.find_by_token(token)
+    find_by_token_for(:rsvp, token.to_s) || find_by_token_for(:rsvp_whatsapp, token.to_s)
+  end
 
   # The organizer decided about this ticket, so a later "yes" must not undo it.
   def self.forget_cancellation(ticket)
@@ -105,17 +111,18 @@ class RsvpInvitation < ApplicationRecord
     emailed || (whatsapp_sent_at.present? && whatsapp_status != 'failed')
   end
 
-  def token = generate_token_for(:rsvp)
+  def token(via: nil) = generate_token_for(via == 'whatsapp' ? :rsvp_whatsapp : :rsvp)
 
-  # Personal page: EventzFlow's own, unless the event has one on its website. `via` only labels which message the click came from.
+  # Personal page: EventzFlow's own, unless the event has one on its website. `via` is the channel the link is sent through.
   def rsvp_url(via: nil, answer: nil)
     query = { via: via, answer: answer }.compact.to_query
     page = event.rsvp_setting&.rsvp_page_url || "#{self.class.frontend_url}/rsvp"
-    ["#{page}/#{token}", query.presence].compact.join('?')
+    ["#{page}/#{token(via: via)}", query.presence].compact.join('?')
   end
 
-  # Where Accept leads: the event's own link if set, else its registration page.
-  def registration_url
+  # Where Accept leads: the event's own link if set, else its registration page. Pass on the token the
+  # person came with, so a WhatsApp link never hands out the email one.
+  def registration_url(token = self.token)
     base = event.rsvp_setting&.registration_url || self.class.default_registration_url(event)
     # Not parsed: the event's address is free text, and a typo must not break the invitee's page.
     address, fragment = base.split('#', 2)

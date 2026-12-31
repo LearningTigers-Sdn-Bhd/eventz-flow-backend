@@ -26,7 +26,9 @@ RSVP step after an application is approved (`TicketApplication`) and from weddin
 - Sending only reaches people who were not invited yet. Others are only reminded if their group is
   listed in `remind` (for example `["no_reply"]`), which the panel asks to confirm.
 - Nothing is sent for a draft event, after replies close, or to someone messaged in the last 5 minutes.
-- Correcting an email address makes that person "not invited yet" again and stops the link sent to the old one.
+- Email and WhatsApp messages carry different links. Correcting an email address or phone number stops the link sent
+  to the old one and counts as not messaged on that channel; the other channel's link keeps working. A corrected phone
+  number also gives the person a new `invitation_id`, so buttons in the old WhatsApp message are answered with 404.
 - Only org owners get the personal links; event admins see the list without them.
 - A new ticket goes to the invitation with its email first, and only then to the personal link that was used,
   because links get forwarded.

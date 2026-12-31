@@ -36,7 +36,7 @@ module V1
           name: @invitation.name, email: @invitation.email, phone: @invitation.phone,
           custom_fields_data: @invitation.custom_fields_data,
           status: @invitation.group, closed: event.rsvp_closed?, reply_deadline: event.rsvp_setting&.reply_deadline,
-          registration_url: @invitation.live_ticket ? nil : @invitation.registration_url,
+          registration_url: @invitation.live_ticket ? nil : @invitation.registration_url(params[:token]),
           ticket_public_id: @invitation.live_ticket&.public_id,
           event: { title: event.title, slug: event.slug, start_date: event.start_date, end_date: event.end_date,
                    venue_name: event.venue_name, venue_address: event.venue_address }

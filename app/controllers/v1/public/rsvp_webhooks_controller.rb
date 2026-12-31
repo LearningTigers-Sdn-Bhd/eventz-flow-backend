@@ -46,7 +46,7 @@ module V1
 
       # Someone who said yes still has to register; the WhatsApp service sends them this.
       def next_step(invitation)
-        invitation.registration_url if invitation.group == 'accepted'
+        invitation.registration_url(invitation.token(via: 'whatsapp')) if invitation.group == 'accepted'
       end
 
       def render_error(message, status: :unprocessable_content)
