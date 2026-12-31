@@ -31,6 +31,8 @@ class EmailDelivery::ArgsRebuilder
       raw_token = @delivery.related.assign_rsvp_token!
       @delivery.related.update!(rsvp_status: :sent, rsvp_sent_at: Time.current)
       [@delivery.related, raw_token]
+    when ['RsvpInvitationMailer', 'invitation_email']
+      [@delivery.related, @delivery.metadata.to_h['reminder'] == true] if @delivery.related.is_a?(RsvpInvitation)
     when ['UserMailer', 'verification_code']
       return unless @delivery.related.is_a?(User)
 

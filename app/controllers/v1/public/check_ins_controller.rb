@@ -52,6 +52,10 @@ module V1
 
         attendee = find_attendee_by_public_id
         status = ScanGate.call(attendee)
+        if status == :canceled
+          return error_response(message: ScannableCheckIn::CANCELED_MESSAGE, status: :unprocessable_content)
+        end
+
         if status == :unpaid
           return error_response(
             message: 'Ticket payment is still pending. Cannot check in until payment is confirmed.',
@@ -154,6 +158,10 @@ module V1
           source: :kiosk,
           location: scan_location_for(attendee.event)
         )
+
+        if status == :canceled
+          return error_response(message: ScannableCheckIn::CANCELED_MESSAGE, status: :unprocessable_content)
+        end
 
         if status == :unpaid
           return error_response(

@@ -97,6 +97,9 @@ Rails.application.routes.draw do
       # Public voucher showcase - accessible without login
       resources :vouchers, only: %i[index show]
       post 'feedback_responses', to: 'feedback_responses#create'
+      # An invitee's personal RSVP page (signed link from the email or WhatsApp message)
+      get 'rsvp_invitations/:token', to: 'rsvp_invitations#show'
+      post 'rsvp_invitations/:token/respond', to: 'rsvp_invitations#respond'
       get 'feedback_links/:code', to: 'feedback_links#show'
       # Public seating plans
       resources :plans, only: %i[show]
@@ -132,6 +135,7 @@ Rails.application.routes.draw do
         get 'registration_lookup', to: 'registrations#registration_lookup'
         patch 'registrations/:public_id', to: 'registrations#update'
         get 'pass_bundles/:token', to: 'registrations#pass_bundle'
+        post 'rsvp_webhook', to: 'rsvp_webhooks#create'
         get 'ticket_rsvp/:token', to: 'ticket_rsvps#show'
         post 'ticket_rsvp/:token/confirm', to: 'ticket_rsvps#confirm'
         post 'ticket_rsvp/:token/decline', to: 'ticket_rsvps#decline'
@@ -288,6 +292,15 @@ Rails.application.routes.draw do
       end
 
       # Email blasts (org_owner only)
+      resource :rsvp_setting, only: %i[show update] do
+        post :secret
+      end
+      resources :rsvp_invitations, only: %i[index create update destroy] do
+        collection do
+          post :deliver
+          get :export
+        end
+      end
       resources :email_blasts, only: %i[index show create update destroy] do
         collection do
           get :audience

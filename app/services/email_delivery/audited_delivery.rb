@@ -9,7 +9,8 @@ class EmailDelivery::AuditedDelivery
 
   # Scheduled jobs can become runnable together. Gate actual sends across all
   # workers, including synchronous sends and retries, rather than enqueue times.
-  SEND_SPACING = ENV.fetch('EMAIL_SEND_SPACING_SECONDS', '0.6').to_f
+  # Development never reaches the provider, so it skips the gate and needs no Redis.
+  SEND_SPACING = ENV.fetch('EMAIL_SEND_SPACING_SECONDS', Rails.env.development? ? '0' : '0.6').to_f
   SLOT_KEY = 'email_delivery:send_gate'.freeze
   # Label stored on each EmailDelivery row. MillionSend speaks the Resend API,
   # so the switch is RESEND_BASE_URL + RESEND_API_KEY; set EMAIL_PROVIDER=millionsend

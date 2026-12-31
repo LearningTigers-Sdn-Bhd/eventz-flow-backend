@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_28_110000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_31_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -886,6 +886,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_28_110000) do
     t.boolean "auto_assign_ticket_groups", default: false, null: false
     t.string "ticket_group_fill_mode", default: "mixed", null: false
     t.integer "ticket_group_excluded_type_ids", default: [], null: false, array: true
+    t.boolean "use_rsvp", default: false, null: false
     t.index ["deleted_at"], name: "index_events_on_deleted_at"
     t.index ["slug"], name: "index_events_on_slug", unique: true
   end
@@ -1888,6 +1889,57 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_28_110000) do
     t.check_constraint "ticket_id IS NOT NULL AND visitor_id IS NULL OR ticket_id IS NULL AND visitor_id IS NOT NULL", name: "roulette_winners_exactly_one_participant"
   end
 
+  create_table "rsvp_invitations", force: :cascade do |t|
+    t.bigint "event_id", null: false
+    t.bigint "ticket_id"
+    t.bigint "created_by_id"
+    t.uuid "public_id", default: -> { "gen_random_uuid()" }, null: false
+    t.string "email", null: false
+    t.string "name"
+    t.string "phone"
+    t.jsonb "custom_fields_data", default: {}, null: false
+    t.integer "status", default: 0, null: false
+    t.datetime "responded_at"
+    t.string "responded_via"
+    t.text "decline_reason"
+    t.string "canceled_ticket_status"
+    t.datetime "email_sent_at"
+    t.string "whatsapp_status"
+    t.datetime "whatsapp_sent_at"
+    t.string "whatsapp_error"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["event_id", "email"], name: "index_rsvp_invitations_on_event_id_and_email", unique: true
+    t.index ["event_id", "status"], name: "index_rsvp_invitations_on_event_id_and_status"
+    t.index ["public_id"], name: "index_rsvp_invitations_on_public_id", unique: true
+    t.index ["ticket_id"], name: "index_rsvp_invitations_on_ticket_id"
+  end
+
+  create_table "rsvp_responses", force: :cascade do |t|
+    t.bigint "rsvp_invitation_id", null: false
+    t.string "answer", null: false
+    t.string "via", null: false
+    t.text "reason"
+    t.string "external_id"
+    t.datetime "replied_at", null: false
+    t.datetime "created_at", null: false
+    t.index ["rsvp_invitation_id", "external_id"], name: "idx_rsvp_responses_external_id", unique: true
+  end
+
+  create_table "rsvp_settings", force: :cascade do |t|
+    t.bigint "event_id", null: false
+    t.string "registration_url"
+    t.string "rsvp_page_url"
+    t.datetime "reply_deadline"
+    t.string "email_subject"
+    t.text "email_message"
+    t.string "whatsapp_webhook_url"
+    t.text "webhook_secret", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["event_id"], name: "index_rsvp_settings_on_event_id", unique: true
+  end
+
   create_table "scan_logs", force: :cascade do |t|
     t.bigint "event_id", null: false
     t.string "scannable_type", null: false
@@ -2499,6 +2551,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_28_110000) do
   add_foreign_key "roulette_winners", "roulette_sessions"
   add_foreign_key "roulette_winners", "tickets", on_delete: :cascade
   add_foreign_key "roulette_winners", "visitors", on_delete: :cascade
+  add_foreign_key "rsvp_invitations", "events", on_delete: :cascade
+  add_foreign_key "rsvp_invitations", "tickets", on_delete: :nullify
+  add_foreign_key "rsvp_invitations", "users", column: "created_by_id", on_delete: :nullify
+  add_foreign_key "rsvp_responses", "rsvp_invitations", on_delete: :cascade
+  add_foreign_key "rsvp_settings", "events", on_delete: :cascade
   add_foreign_key "scan_logs", "event_locations"
   add_foreign_key "scan_logs", "events"
   add_foreign_key "scan_logs", "users", column: "scanned_by_id"

@@ -525,6 +525,8 @@ module V1
 
         if saved
           handle_ticket_application!(registration_form: form, ticket: ticket)
+          # Ticket links itself by email; the token covers people who registered with another address.
+          RsvpInvitation.link_ticket(ticket, token: params[:rsvp_token].to_s) if params[:rsvp_token].present? && event.use_rsvp?
           assign_bundle_table!(ticket: ticket, bundle: bundle) if bundle.present?
           send_batched_payment_pending_notifications([ticket, *sibling_tickets])
           send_group_confirmation(ticket) if batch_emails && ticket.paid? && ticket.purchased?

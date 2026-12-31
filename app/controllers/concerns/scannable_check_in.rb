@@ -4,6 +4,8 @@
 module ScannableCheckIn
   extend ActiveSupport::Concern
 
+  CANCELED_MESSAGE = 'This ticket has been cancelled. Cannot check in.'.freeze
+
   private
 
   def scan_location_for(event)

@@ -10,6 +10,12 @@ RSpec.describe ScanGate do
     create(:scan_log, event: event, scannable: ticket, scanned_at: at, event_location: location)
   end
 
+  it 'refuses a cancelled ticket even when it is paid' do
+    ticket.update!(status: :canceled)
+    expect(described_class.record!(ticket)).to eq([:canceled, nil, false])
+    expect(ticket.reload).not_to be_checked_in
+  end
+
   context 'when multiple_scans is off' do
     it 'allows the first scan' do
       expect(described_class.call(ticket)).to eq(:allowed)

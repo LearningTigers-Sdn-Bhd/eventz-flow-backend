@@ -1,14 +1,14 @@
 # Single source of truth for "may this ticket/visitor be scanned right now?".
 # Every check-in endpoint delegates here; none carries its own checked_in? guard.
 class ScanGate
-  # Returns :allowed, :unpaid, or the ScanLog row that blocks this scan.
+  # Returns :allowed, :canceled, :unpaid, or the ScanLog row that blocks this scan.
   def self.call(scannable, at: Time.current, location: nil)
     new(scannable, at: at, location: location).call
   end
 
   # Records a scan if the gate allows it.
-  # Returns [:ok, scan_log, first_check_in], [:unpaid, nil, false], or
-  # [:blocked, blocking_scan_log, false].
+  # Returns [:ok, scan_log, first_check_in], [:unpaid, nil, false],
+  # [:canceled, nil, false], or [:blocked, blocking_scan_log, false].
   #
   # `first_check_in` is true only for the call that flipped the record's own
   # `checked_in` flag, so callers can tell "this call checked the guest in"
@@ -19,7 +19,7 @@ class ScanGate
                    operation_id: nil)
     scannable.with_lock do
       decision = call(scannable, at: at, location: location)
-      next [:unpaid, nil, false] if decision == :unpaid
+      next [decision, nil, false] if %i[unpaid canceled].include?(decision)
       next [:blocked, decision, false] unless decision == :allowed
 
       first_scan = !scannable.checked_in?
@@ -99,6 +99,7 @@ class ScanGate
   end
 
   def call
+    return :canceled if scannable.is_a?(Ticket) && scannable.canceled?
     return :unpaid if unpaid_ticket?
 
     blocking_scan || :allowed

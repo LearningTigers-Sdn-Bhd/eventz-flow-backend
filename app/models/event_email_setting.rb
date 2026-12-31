@@ -64,6 +64,11 @@ class EventEmailSetting < ApplicationRecord
         %w[TicketApplicationMailer rejection]
       ]
     },
+    'rsvp_invitation' => {
+      label: 'RSVP Invitation',
+      group: 'general',
+      mailers: [%w[RsvpInvitationMailer invitation_email]]
+    },
     'exhibitor_registration_received' => {
       label: 'Exhibitor Registration Received (unpaid)',
       group: 'exhibitor',
