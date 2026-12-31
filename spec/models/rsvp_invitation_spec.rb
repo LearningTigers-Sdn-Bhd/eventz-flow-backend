@@ -27,6 +27,13 @@ RSpec.describe RsvpInvitation do
     expect(described_class.find_by_token(invitation.signed_id(purpose: :other))).to be_nil
     expect(described_class.find_by_token("#{invitation.token}x")).to be_nil
     expect(described_class.find_by_token(nil)).to be_nil
+
+    sent = invitation.token
+    invitation.update!(name: 'Aina Rahman')
+    expect(described_class.find_by_token(sent)).to eq(invitation)
+    invitation.update!(email: 'corrected@example.com')
+    expect(described_class.find_by_token(sent)).to be_nil
+    expect(described_class.find_by_token(invitation.token)).to eq(invitation)
   end
 
   it 'searches text literally' do
@@ -54,7 +61,7 @@ RSpec.describe RsvpInvitation do
   describe 'where Accept leads' do
     it 'uses the first open form, the event page without one, and the event website when it has one' do
       event.update!(public_registration_url: nil)
-      expect(invitation.registration_url).to eq("#{described_class.frontend_url}/events/#{event.slug}?rsvp=#{invitation.token}")
+      expect(invitation.registration_url).to eq("#{described_class.frontend_url}/events/#{event.slug}?#{{ rsvp: invitation.token }.to_query}")
 
       create(:registration_form, event: event, slug: 'vip', position: 1)
       expect(invitation.registration_url).to include("/events/#{event.slug}/register/vip?rsvp=")
@@ -65,7 +72,7 @@ RSpec.describe RsvpInvitation do
 
     it 'keeps what is already in the address' do
       create(:rsvp_setting, event: event, registration_url: 'https://summit.example.com/join?ref=a%20b#form')
-      expect(invitation.registration_url).to eq("https://summit.example.com/join?ref=a%20b&rsvp=#{invitation.token}#form")
+      expect(invitation.registration_url).to eq("https://summit.example.com/join?ref=a%20b&#{{ rsvp: invitation.token }.to_query}#form")
     end
 
     it 'survives an address that cannot be parsed' do

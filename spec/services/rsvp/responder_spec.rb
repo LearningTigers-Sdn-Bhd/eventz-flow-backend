@@ -83,6 +83,38 @@ RSpec.describe Rsvp::Responder do
     expect(ticket.reload).to be_canceled
   end
 
+  it 'never undoes a cancellation or rejection the organizer made after the decline' do
+    invitation
+    ticket = ticket_for
+    answer('decline')
+    Ticket.find(ticket.id).update!(status: :canceled) # already cancelled, now by the organizer too
+
+    answer('accept')
+    expect(ticket.reload).to be_canceled
+    expect(invitation.reload.group).to eq('accepted')
+  end
+
+  it 'never brings back a ticket restored and cancelled again before the next answer' do
+    invitation
+    ticket = ticket_for
+    answer('decline')
+    Ticket.find(ticket.id).update!(status: :purchased)
+    Ticket.find(ticket.id).update!(status: :canceled)
+
+    answer('accept')
+    expect(ticket.reload).to be_canceled
+  end
+
+  it 'still restores after declining twice with the ticket restored in between' do
+    invitation
+    ticket = ticket_for
+    answer('decline')
+    Ticket.find(ticket.id).update!(status: :purchased)
+    answer('decline')
+    answer('accept')
+    expect(ticket.reload).to be_purchased
+  end
+
   it 'finds a ticket bought before the invitation was linked' do
     event.update!(use_rsvp: false)
     ticket = ticket_for

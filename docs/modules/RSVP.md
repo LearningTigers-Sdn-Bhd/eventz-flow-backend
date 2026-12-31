@@ -26,7 +26,8 @@ RSVP step after an application is approved (`TicketApplication`) and from weddin
 - Sending only reaches people who were not invited yet. Others are only reminded if their group is
   listed in `remind` (for example `["no_reply"]`), which the panel asks to confirm.
 - Nothing is sent for a draft event, after replies close, or to someone messaged in the last 5 minutes.
-- Correcting an email address makes that person "not invited yet" again.
+- Correcting an email address makes that person "not invited yet" again and stops the link sent to the old one.
+- Only org owners get the personal links; event admins see the list without them.
 - A new ticket goes to the invitation with its email first, and only then to the personal link that was used,
   because links get forwarded.
 - The list shows the newest email's real result from the email log (`email_deliveries`). Someone is sent a

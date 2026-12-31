@@ -2,7 +2,6 @@
 # without) any ticket, so someone who declines without registering is still on record.
 # Not to be confused with TicketApplication's RSVP (after approval) or Visitor's (weddings).
 class RsvpInvitation < ApplicationRecord
-  TOKEN_PURPOSE = :rsvp
   CHANNELS = %w[email whatsapp].freeze
   UNDELIVERED = %w[failed bounced suppressed skipped].freeze
 
@@ -17,6 +16,10 @@ class RsvpInvitation < ApplicationRecord
 
   normalizes :email, with: ->(value) { value.to_s.strip.downcase }
   normalizes :name, :phone, with: ->(value) { value.to_s.strip.presence }
+
+  # Tied to the address: correcting it stops the link a stranger may have received. Hashed,
+  # because the link is readable.
+  generates_token_for(:rsvp) { Digest::SHA256.hexdigest(email).first(16) }
 
   # Nobody at the new address was written to yet.
   before_update -> { self.email_sent_at = nil }, if: :email_changed?
@@ -45,8 +48,11 @@ class RsvpInvitation < ApplicationRecord
 
   def self.in_group(group) = GROUPS.key?(group) ? GROUPS[group].call(all) : all
 
-  def self.find_by_token(token)
-    find_signed(token.to_s, purpose: TOKEN_PURPOSE)
+  def self.find_by_token(token) = find_by_token_for(:rsvp, token.to_s)
+
+  # The organizer decided about this ticket, so a later "yes" must not undo it.
+  def self.forget_cancellation(ticket)
+    where(ticket_id: ticket.id).where.not(canceled_ticket_status: nil).update_all(canceled_ticket_status: nil)
   end
 
   # Links a new ticket to its invitation: by email, else by the personal link they used. Email
@@ -99,7 +105,7 @@ class RsvpInvitation < ApplicationRecord
     emailed || (whatsapp_sent_at.present? && whatsapp_status != 'failed')
   end
 
-  def token = signed_id(purpose: TOKEN_PURPOSE)
+  def token = generate_token_for(:rsvp)
 
   # Personal page: EventzFlow's own, unless the event has one on its website. `via` only labels which message the click came from.
   def rsvp_url(via: nil, answer: nil)

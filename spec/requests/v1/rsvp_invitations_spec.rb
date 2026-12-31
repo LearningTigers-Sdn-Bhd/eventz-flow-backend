@@ -63,6 +63,14 @@ RSpec.describe 'V1::RsvpInvitations', type: :request do
     expect(json['data'].size).to eq(1)
   end
 
+  it 'gives personal links only to those who manage the list' do
+    invitation = create(:rsvp_invitation, event: event)
+    get base, headers: headers_for(org_owner)
+    expect(json['data'].first['link']).to eq(invitation.rsvp_url)
+    get base, headers: headers_for(event_admin)
+    expect(json['data'].first).not_to have_key('link')
+  end
+
   it 'lets org owners add, edit, send and delete, but not event admins' do
     rows = { invitations: [{ email: 'a@example.com', name: 'A' }, { email: 'bad' }] }
     post base, params: rows, headers: headers_for(event_admin), as: :json

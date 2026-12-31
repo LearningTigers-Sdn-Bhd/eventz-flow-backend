@@ -14,7 +14,7 @@ module V1
       order = params[:group] == 'declined' ? { responded_at: :desc, id: :desc } : { id: :desc }
       pagy, records = pagy(scope.includes(:ticket, :email_deliveries).order(order),
                            page: pagination_params[:page] || 1, limit: pagination_params[:per_page] || 25)
-      render json: { data: RsvpInvitationSerializer.rows(records.map { |i| i.tap { i.event = @event } }),
+      render json: { data: RsvpInvitationSerializer.rows(records.map { |i| i.tap { i.event = @event } }, with_link: manager?),
                      summary: summary, custom_fields: custom_fields.list, pagination: pagy_metadata(pagy) }
     end
 
@@ -76,6 +76,8 @@ module V1
     end
 
     private
+
+    def manager? = policy(RsvpInvitation.new(event: @event)).update?
 
     def set_event
       @event = Event.with_deleted.find(params[:event_id])
