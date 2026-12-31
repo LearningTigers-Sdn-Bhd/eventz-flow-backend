@@ -1,0 +1,12 @@
+<%= email_page :blue, icon: 'calendar', label: @reminder ? 'Reminder' : 'Invitation', title: @event.title,
+      tagline: @event.start_date&.strftime('%A, %d %B %Y') %>
+<p>Dear <%= @invitation.name.presence || 'guest' %>,</p>
+<%= simple_format(h(@message)) %>
+<%= render 'emails/callout', title: 'Event details',
+      text: safe_join([@event.start_date&.strftime('%d %B %Y, %I:%M %p'), @venue.presence].compact, tag.br) %>
+<%= render 'emails/buttons', primary: ['Accept', @accept_url], secondary: ['Decline', @decline_url] %>
+<p>If you accept, we will take you to the registration form to get your ticket.
+  <% if @deadline.present? %>Please reply by <strong><%= @deadline.in_time_zone.strftime('%d %B %Y, %I:%M %p') %></strong>.<% end %>
+  You can change your answer later with the same buttons. They are personal to you, so please do not forward this email.</p>
+<% if @contact_email.present? %><p>Questions? Contact us at <%= mail_to @contact_email, nil, class: 'link' %>.</p><% end %>
+<%= render 'emails/signoff', name: "#{@event.title} Team" %>

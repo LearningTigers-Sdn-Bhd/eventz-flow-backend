@@ -600,6 +600,10 @@ module V1
         location: scan_location_for(@ticket.event)
       )
 
+      if status == :canceled
+        render json: { error: ScannableCheckIn::CANCELED_MESSAGE }, status: :unprocessable_content and return
+      end
+
       if status == :unpaid
         render json: { error: 'Ticket payment is still pending. Cannot check in until payment is confirmed.' },
                status: :unprocessable_content and return
@@ -783,6 +787,10 @@ module V1
       Thread.current[:check_in_url] = params[:check_in_url] if params[:check_in_url].present?
 
       status, log = ScanGate.record!(@ticket, by: nil, source: :self_check_in)
+
+      if status == :canceled
+        render json: { error: ScannableCheckIn::CANCELED_MESSAGE }, status: :unprocessable_content and return
+      end
 
       if status == :unpaid
         render json: { error: 'Ticket payment is still pending. Cannot check in until payment is confirmed.' },

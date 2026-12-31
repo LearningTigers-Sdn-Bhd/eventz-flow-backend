@@ -102,6 +102,7 @@ class Ticket < ApplicationRecord
 
   after_commit :send_webhook_notification, on: %i[create update]
   after_commit :send_confirmation_email, if: :should_send_confirmation?
+  after_create_commit { RsvpInvitation.link_ticket(self) if event.use_rsvp? }
   after_commit :auto_assign_ticket_group, on: %i[create update], if: :auto_assign_ticket_group?
 
   attr_accessor :skip_webhooks

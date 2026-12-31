@@ -58,6 +58,8 @@ class Event < ApplicationRecord
   has_one :event_email_setting, dependent: :destroy
   has_many :email_blasts, dependent: :destroy
   has_many :ticket_groups, dependent: :destroy
+  has_one :rsvp_setting, dependent: :destroy
+  has_many :rsvp_invitations, dependent: :destroy
   # Ticket-holder templates only; the exhibitor template lives beside them.
   has_many :certificate_templates, -> { where(audience: 'ticket') }, dependent: :destroy
   has_many :all_certificate_templates, class_name: 'CertificateTemplate', dependent: nil, inverse_of: :event
@@ -178,6 +180,12 @@ class Event < ApplicationRecord
 
   def ended?
     effective_end_date.present? && effective_end_date < Time.current
+  end
+
+  # Invitees can no longer accept or decline.
+  def rsvp_closed?
+    deadline = rsvp_setting&.reply_deadline
+    ended? || cancelled? || completed? || (deadline.present? && deadline.past?)
   end
 
   # --- Scopes for specific event staff roles ---
@@ -345,6 +353,8 @@ class Event < ApplicationRecord
     visitors.find_each do |visitor|
       update_custom_fields_keys(visitor, key_mapping)
     end
+
+    rsvp_invitations.find_each { |invitation| update_custom_fields_keys(invitation, key_mapping) }
   end
 
   # Sync custom label keys to exhibitor kits when exhibitor_labels_data changes.
